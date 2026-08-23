@@ -338,9 +338,22 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       setStatePath(where.path);
       setHydrated(true);
-    })();
+    })().catch(() => {
+      // Nothing renders until `hydrated`, so a throw here would be a window
+      // that stays permanently blank. Defaults are a bad restore; a blank
+      // window is not an app.
+      if (!cancelled) setHydrated(true);
+    });
+
+    // The same reasoning for a read that never returns rather than failing.
+    // Long enough that it cannot pre-empt a healthy load of a local file.
+    const failsafe = window.setTimeout(() => {
+      if (!cancelled) setHydrated(true);
+    }, 4000);
+
     return () => {
       cancelled = true;
+      window.clearTimeout(failsafe);
     };
   }, []);
 

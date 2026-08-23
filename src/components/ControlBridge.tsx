@@ -35,8 +35,18 @@ export const ControlBridge: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
+    let retry: number | undefined;
 
-    void (async () => {
+    // A bind can fail for a reason that goes away on its own -- most often the
+    // previous copy of Arclight has not finished releasing the port. Trying
+    // once and giving up left the API down for the whole session with no way
+    // back short of toggling the setting, which is worse than what this
+    // replaced: at least the old code retried every time Settings was opened.
+    const MAX_ATTEMPTS = 5;
+    const BACKOFF_MS = [500, 1000, 2000, 4000];
+
+    const attempt = async (n: number): Promise<void> => {
+      if (cancelled) return;
       try {
         if (apiEnabled) {
           const status = await control.start({
@@ -52,14 +62,26 @@ export const ControlBridge: React.FC = () => {
         } else {
           await control.stop();
         }
-      } catch {
-        // SettingsPane surfaces the failure when it is open. The app must not
-        // fall over because a port was already taken.
+      } catch (err) {
+        if (cancelled) return;
+        if (n + 1 < MAX_ATTEMPTS) {
+          retry = window.setTimeout(
+            () => void attempt(n + 1),
+            BACKOFF_MS[Math.min(n, BACKOFF_MS.length - 1)],
+          );
+          return;
+        }
+        // Out of attempts. SettingsPane reports it when open; this is the only
+        // trace for anyone who never opens it.
+        console.warn("control API could not start:", err);
       }
-    })();
+    };
+
+    void attempt(0);
 
     return () => {
       cancelled = true;
+      if (retry !== undefined) window.clearTimeout(retry);
     };
   }, [apiEnabled, apiPort, apiToken, apiAllowRemote, updateSettings]);
 
