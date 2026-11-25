@@ -35,6 +35,11 @@ export interface FileContent {
   size: number;
 }
 
+export interface FileStamp {
+  size: number;
+  modifiedMs: number;
+}
+
 export interface DriveInfo {
   path: string;
   label: string;
@@ -81,6 +86,17 @@ export const fs = {
 
   read(path: string): Promise<FileContent> {
     return invoke<FileContent>("fs_read", { path });
+  },
+
+  /** Raw bytes, for previews of binary files. */
+  readBytes(path: string): Promise<ArrayBuffer> {
+    return invoke<ArrayBuffer>("fs_read_bytes", { path });
+  },
+
+  /** Change fingerprint (size + modified time in ms). Metadata only. */
+  async stat(path: string): Promise<FileStamp> {
+    const raw = await invoke<{ size: number; modified_ms: number }>("fs_stat", { path });
+    return { size: raw.size, modifiedMs: raw.modified_ms };
   },
 
   write(path: string, content: string): Promise<void> {

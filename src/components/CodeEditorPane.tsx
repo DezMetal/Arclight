@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ExternalLink, RotateCcw, Save } from "lucide-react";
+import { Eye, ExternalLink, RotateCcw, Save } from "lucide-react";
 import CodeMirror, { EditorView, type ReactCodeMirrorRef } from "@uiw/react-codemirror";
 import { languages } from "@codemirror/language-data";
 
 import { useWorkspace } from "../context/WorkspaceContext";
 import type { ToolProps } from "../types";
-import { fs, paths, errorText } from "../lib/api";
+import { fs, paths, errorText, type FileStamp } from "../lib/api";
 import { useCodeMirrorTheme } from "../lib/editorTheme";
 import { registerFrameHandler } from "../lib/frameBus";
+import { sameStamp, stampOf, useFileWatch } from "../lib/fileWatch";
 
 /**
  * File editor backed by CodeMirror 6.
@@ -17,9 +18,11 @@ import { registerFrameHandler } from "../lib/frameBus";
  * CodeMirror does properly.
  */
 export const CodeEditorPane: React.FC<ToolProps> = ({ frameId, context, setContext }) => {
-  const { settings } = useWorkspace();
+  const { settings, openFile } = useWorkspace();
 
   const [filePath, setFilePath] = useState(context.filePath ?? "");
+  /** The file changed on disk while this buffer holds unsaved edits. */
+  const [conflict, setConflict] = useState(false);
   const [content, setContent] = useState("");
   const [saved, setSaved] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -40,14 +43,29 @@ export const CodeEditorPane: React.FC<ToolProps> = ({ frameId, context, setConte
    */
   const loadedRef = useRef<string | null>(null);
 
+  /**
+   * What the disk looked like when this buffer last matched it (a load or our
+   * own save). A different stamp later means someone else wrote the file: an
+   * AI, another frame on the same path, or another program. Without this the
+   * editor knew nothing about the disk after the first read, and autosave
+   * wrote the stale buffer over their work.
+   */
+  const baselineRef = useRef<FileStamp | null>(null);
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
+
   const open = useCallback(async (target: string) => {
     setError(null);
     loadedRef.current = target;
     try {
+      // Stat before reading: a write that lands mid-read leaves the baseline
+      // older than the disk, so the watcher notices instead of missing it.
+      baselineRef.current = await stampOf(target);
       const file = await fs.read(target);
       setFilePath(file.path);
       setContent(file.content);
       setSaved(file.content);
+      setConflict(false);
       setStatus("idle");
       // The backend returns a normalised path; treat that as loaded too so a
       // round trip through the context does not trigger a second read.
@@ -101,27 +119,58 @@ export const CodeEditorPane: React.FC<ToolProps> = ({ frameId, context, setConte
     };
   }, [filePath]);
 
-  const save = useCallback(async () => {
-    if (!filePath) return;
-    setStatus("saving");
-    try {
-      await fs.write(filePath, content);
-      setSaved(content);
-      setStatus("saved");
-      setError(null);
-      window.setTimeout(() => setStatus("idle"), 1500);
-    } catch (err) {
-      setError(errorText(err));
-      setStatus("idle");
-    }
-  }, [filePath, content]);
+  /**
+   * Write the buffer. Returns false when it did not write.
+   *
+   * Unless `overwrite` is set, the disk is checked right before the write: if
+   * it no longer matches what this buffer was loaded from, nothing is written
+   * and the conflict banner asks which version to keep. The check runs here, at
+   * the moment of writing, so it holds even when the watcher has not ticked yet.
+   */
+  const save = useCallback(
+    async (overwrite = false): Promise<boolean> => {
+      if (!filePath) return false;
+      setStatus("saving");
+      try {
+        if (!overwrite && baselineRef.current) {
+          const now = await stampOf(filePath);
+          if (now && !sameStamp(now, baselineRef.current)) {
+            setConflict(true);
+            setStatus("idle");
+            return false;
+          }
+        }
+        await fs.write(filePath, content);
+        baselineRef.current = await stampOf(filePath);
+        setSaved(content);
+        setConflict(false);
+        setStatus("saved");
+        setError(null);
+        window.setTimeout(() => setStatus("idle"), 1500);
+        return true;
+      } catch (err) {
+        setError(errorText(err));
+        setStatus("idle");
+        return false;
+      }
+    },
+    [filePath, content],
+  );
 
-  // Autosave, debounced.
+  // Follow the file on disk. A clean buffer takes the new version at once; a
+  // dirty one is never replaced or overwritten without the user choosing.
+  useFileWatch(filePath, baselineRef, (stamp) => {
+    if (stamp === null) return; // gone or locked: keep the buffer as it is
+    if (dirtyRef.current) setConflict(true);
+    else void open(filePath);
+  });
+
+  // Autosave, debounced. Held while the disk and the buffer disagree.
   useEffect(() => {
-    if (!settings.autosave || !dirty || !filePath) return;
+    if (!settings.autosave || !dirty || !filePath || conflict) return;
     const timer = window.setTimeout(() => void save(), 900);
     return () => window.clearTimeout(timer);
-  }, [content, dirty, filePath, settings.autosave, save]);
+  }, [content, dirty, filePath, conflict, settings.autosave, save]);
 
   const onKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
@@ -207,9 +256,17 @@ export const CodeEditorPane: React.FC<ToolProps> = ({ frameId, context, setConte
             return { ok: true, matches, count: matches.length };
           }
 
-          case "save":
-            await save();
+          case "save": {
+            const wrote = await save(payload.overwrite === true);
+            if (!wrote) {
+              return {
+                error: conflict
+                  ? "file changed on disk since it was loaded; nothing written. Use reload to take the disk version, or save with overwrite: true to keep this buffer"
+                  : "save failed",
+              };
+            }
             return { ok: true, filePath };
+          }
 
           case "open": {
             const target = String(payload.path ?? "");
@@ -230,7 +287,7 @@ export const CodeEditorPane: React.FC<ToolProps> = ({ frameId, context, setConte
         }
       },
     });
-  }, [frameId, content, filePath, dirty, error, save, open]);
+  }, [frameId, content, filePath, dirty, error, conflict, save, open]);
 
   const basicSetup = useMemo(
     () => ({
@@ -286,6 +343,14 @@ export const CodeEditorPane: React.FC<ToolProps> = ({ frameId, context, setConte
           )}
           <button
             className="dss-icon-button"
+            title="Preview in a Viewer frame beside this one (follows the file on disk)"
+            disabled={!filePath}
+            onClick={() => openFile(filePath, { newFrame: true, tool: "viewer", sourceFrameId: frameId })}
+          >
+            <Eye size={11} />
+          </button>
+          <button
+            className="dss-icon-button"
             title="Reload from disk"
             disabled={!filePath}
             onClick={() => filePath && open(filePath)}
@@ -304,12 +369,33 @@ export const CodeEditorPane: React.FC<ToolProps> = ({ frameId, context, setConte
             className="dss-icon-button"
             title="Save (Ctrl+S)"
             disabled={!filePath || !dirty}
-            onClick={save}
+            onClick={() => void save()}
           >
             <Save size={11} />
           </button>
         </div>
       </header>
+
+      {conflict && (
+        <div
+          className="px-2 py-1 text-[11px] flex-shrink-0 flex items-center gap-2 flex-wrap"
+          style={{
+            color: "var(--dss-text)",
+            backgroundColor: "var(--dss-bg-input)",
+            borderBottom: "1px solid var(--dss-destructive)",
+          }}
+        >
+          <span style={{ color: "var(--dss-destructive)" }}>
+            Changed on disk while you have unsaved edits. Autosave is paused.
+          </span>
+          <button className="dss-button dss-button--ghost" onClick={() => void open(filePath)}>
+            Load disk version
+          </button>
+          <button className="dss-button dss-button--ghost" onClick={() => void save(true)}>
+            Keep mine
+          </button>
+        </div>
+      )}
 
       {error && (
         <div

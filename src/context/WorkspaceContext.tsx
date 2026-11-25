@@ -178,7 +178,7 @@ function dirOf(filePath: string): string {
  */
 export function frameLocation(frame: FrameLeaf): string | undefined {
   const contexts = frame.contexts || {};
-  const order = [frame.tool, "file-explorer", "terminal", "editor"];
+  const order = [frame.tool, "file-explorer", "terminal", "editor", "viewer"];
   for (const tool of order) {
     const ctx = contexts[tool];
     if (!ctx) continue;
@@ -207,6 +207,13 @@ export function deriveContext(frame: FrameLeaf, tool: string): any {
       return { currentPath: location };
     case "terminal":
       return { terminalCwd: location };
+    // The editor and the viewer show the same kind of thing, so switching a
+    // frame between them keeps the file instead of dropping to "no file open".
+    case "editor":
+    case "viewer": {
+      const other = (frame.contexts || {})[tool === "editor" ? "viewer" : "editor"];
+      return other?.filePath ? { filePath: other.filePath } : {};
+    }
     default:
       return {};
   }
@@ -641,6 +648,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const openFile = useCallback(
     (path: string, target?: OpenTarget) => {
       const { frameId, willCreate } = resolveOpenTarget(target);
+      const tool = target?.tool ?? "editor";
 
       if (willCreate) {
         // Split the roomiest frame, not whichever one happened to be focused.
@@ -656,15 +664,15 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           setLayoutTree({
             type: "leaf",
             id: newId("frame"),
-            tool: "editor",
-            contexts: { editor: { filePath: path } },
+            tool,
+            contexts: { [tool]: { filePath: path } },
           });
           return;
         }
         const created = splitFrame(
           origin,
           target?.direction ?? settings.defaultSplit,
-          "editor",
+          tool,
           { filePath: path },
         );
         setFocusedFrameId(created);
@@ -673,20 +681,20 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       if (!frameId) return;
 
-      // Switching an existing frame to the editor records what it was showing,
-      // so closing the frame pops back to it.
+      // Switching an existing frame to the editor (or viewer) records what it
+      // was showing, so closing the frame pops back to it.
       setLayoutTree((prev) =>
         prev
           ? mapFrame(prev, frameId, (frame) => ({
               ...frame,
-              tool: "editor",
+              tool,
               history:
-                frame.tool === "editor"
+                frame.tool === tool
                   ? frame.history || []
                   : [...(frame.history || []), { tool: frame.tool }],
               contexts: {
                 ...(frame.contexts || {}),
-                editor: { ...((frame.contexts || {}).editor || {}), filePath: path },
+                [tool]: { ...((frame.contexts || {})[tool] || {}), filePath: path },
               },
             }))
           : prev,

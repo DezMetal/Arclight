@@ -18,6 +18,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             fs_api::fs_list,
             fs_api::fs_read,
+            fs_api::fs_read_bytes,
+            fs_api::fs_stat,
             fs_api::fs_write,
             fs_api::fs_create,
             fs_api::fs_delete,

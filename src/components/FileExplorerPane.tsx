@@ -1,4 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowUp,
   ChevronRight,
@@ -64,6 +72,8 @@ export const FileExplorerPane: React.FC<ToolProps> = ({ frameId, context, setCon
   const [addressDraft, setAddressDraft] = useState<string | null>(null);
   const [clipboard, setClipboard] = useState<{ entry: FileEntry; cut: boolean } | null>(null);
   const [submenuOpen, setSubmenuOpen] = useState(false);
+  const menuElRef = useRef<HTMLDivElement>(null);
+  const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null);
 
   const pathRef = useRef(path);
   pathRef.current = path;
@@ -119,13 +129,37 @@ export const FileExplorerPane: React.FC<ToolProps> = ({ frameId, context, setCon
   useEffect(() => {
     if (!menu) return;
     const dismiss = () => setMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenu(null);
+    };
     window.addEventListener("click", dismiss);
     window.addEventListener("contextmenu", dismiss);
+    window.addEventListener("resize", dismiss);
+    window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("click", dismiss);
       window.removeEventListener("contextmenu", dismiss);
+      window.removeEventListener("resize", dismiss);
+      window.removeEventListener("keydown", onKey);
     };
   }, [menu]);
+
+  // Place the menu from its measured size, not a guessed one. It re-runs when
+  // the submenu opens or closes, because that changes the height, so the menu
+  // is always fully on screen whatever the window or frame size. It also
+  // scrolls inside itself (max-height below) if the window is shorter than it.
+  useLayoutEffect(() => {
+    const el = menuElRef.current;
+    if (!menu || !el) {
+      setMenuPos(null);
+      return;
+    }
+    const margin = 4;
+    const { width, height } = el.getBoundingClientRect();
+    const left = Math.max(margin, Math.min(menu.x, window.innerWidth - width - margin));
+    const top = Math.max(margin, Math.min(menu.y, window.innerHeight - height - margin));
+    setMenuPos((prev) => (prev && prev.left === left && prev.top === top ? prev : { left, top }));
+  }, [menu, submenuOpen, otherFrames.length]);
 
   const visible = useMemo(() => {
     const needle = filter.trim().toLowerCase();
@@ -143,7 +177,10 @@ export const FileExplorerPane: React.FC<ToolProps> = ({ frameId, context, setCon
    * fallback when nothing is selected.
    */
   const openEntry = useCallback(
-    (entry: FileEntry, target?: { frameId?: string; newFrame?: boolean }) => {
+    (
+      entry: FileEntry,
+      target?: { frameId?: string; newFrame?: boolean; tool?: "editor" | "viewer" },
+    ) => {
       if (entry.isDirectory && !target) {
         void load(entry.path);
         return;
@@ -287,6 +324,7 @@ export const FileExplorerPane: React.FC<ToolProps> = ({ frameId, context, setCon
             openEntry(entry, {
               frameId: payload.frameId ? String(payload.frameId) : undefined,
               newFrame: payload.newFrame === true,
+              tool: payload.tool === "viewer" ? "viewer" : undefined,
             });
             return { ok: true };
           }
@@ -571,19 +609,27 @@ export const FileExplorerPane: React.FC<ToolProps> = ({ frameId, context, setCon
         </footer>
       )}
 
-      {/* Context menu */}
-      {menu && (
+      {/* Context menu. Rendered into document.body: every frame is clipped by
+          a clip-path (dss-cut-sm), and a clip-path clips fixed-position
+          descendants too, so a menu left inside the frame was cut off at the
+          frame edge however it was positioned. */}
+      {menu &&
+        createPortal(
         <div
-          className="fixed dss-cut-sm"
+          ref={menuElRef}
+          className="fixed"
           style={{
-            left: Math.min(menu.x, window.innerWidth - 200),
-            top: Math.min(menu.y, window.innerHeight - 290),
-            zIndex: 900,
+            left: menuPos?.left ?? menu.x,
+            top: menuPos?.top ?? menu.y,
+            maxHeight: "calc(100vh - 8px)",
+            overflowY: "auto",
+            zIndex: 1000,
             minWidth: 190,
             backgroundColor: "var(--dss-bg-surface)",
             boxShadow: "0 0 0 1px var(--dss-border)",
           }}
           onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
         >
           {[
             {
@@ -605,6 +651,14 @@ export const FileExplorerPane: React.FC<ToolProps> = ({ frameId, context, setCon
                   {
                     label: "Open in new frame",
                     run: () => openEntry(menu.entry, { newFrame: true }),
+                  },
+                  {
+                    label: "Preview in Viewer",
+                    run: () => openEntry(menu.entry, { tool: "viewer" }),
+                  },
+                  {
+                    label: "Preview in new Viewer frame",
+                    run: () => openEntry(menu.entry, { newFrame: true, tool: "viewer" }),
                   },
                 ]),
             {
@@ -702,8 +756,9 @@ export const FileExplorerPane: React.FC<ToolProps> = ({ frameId, context, setCon
               )}
             </React.Fragment>
           ))}
-        </div>
-      )}
+        </div>,
+        document.body,
+        )}
     </div>
   );
 };

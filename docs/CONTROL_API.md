@@ -57,7 +57,7 @@ curl -s -H "Authorization: Bearer $TOKEN" $ARC/v1/state
 ## The model in one paragraph
 
 The window is a tree of **frames**. Each frame shows one **tool** — explorer,
-editor, terminal or settings — and keeps a separate context per tool, so a
+editor, viewer, terminal or settings — and keeps a separate context per tool, so a
 frame remembers the directory its explorer was showing even while it displays
 a terminal. Every frame has a stable **id**, shown in its header. That id is
 what you address.
@@ -243,6 +243,22 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 
 Edits appear live in front of the user. With autosave on they reach disk on
 their own, so `save` is only needed when you want it written *now*.
+
+The editor checks the file on disk before every write. If someone else changed
+it since the buffer was loaded (you, another frame, another program), `save`
+and autosave write nothing, and `save` returns an `error`. Use `reload` to take
+the disk version, or `{"action":"save","payload":{"overwrite":true}}` to keep
+the buffer.
+
+### Viewer
+
+A frame with tool `viewer` renders a file (PDF, image, Markdown, HTML, audio,
+video, or plain text) and follows it on disk, refreshing within about half a
+second of any write. Create one with `POST /v1/frames/split` and
+`"tool":"viewer"`, or point an existing one at a file with
+`{"action":"open","payload":{"path":"C:/notes/plan.md"}}`. `reload` forces a
+re-read. Reading a viewer returns `filePath`, `kind`, `updatedAt` and, for text
+kinds, `content`. The viewer never writes.
 
 ### Explorer actions
 

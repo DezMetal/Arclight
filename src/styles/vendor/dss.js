@@ -1,7 +1,7 @@
 /* GENERATED COPY — do not edit. Source: /test/DSS. Run `python sync.py`. */
 /**
  * DSS — D-Net Signature Stylesheet
- * v8.1.0 · theme + preset controller
+ * v8.2.0 · theme + preset controller
  * D-Net Lab · From Mind To Matter
  *
  * Zero dependencies. Safe to load in <head> or at end of <body>.
@@ -31,6 +31,9 @@
   'use strict';
 
   var THEME_KEY  = 'dss-theme';
+  // Set once the visitor picks a theme themselves. Until then a preset is
+  // free to open in its own natural mode.
+  var THEME_CHOSEN_KEY = 'dss-theme-chosen';
   var PRESET_KEY = 'dss-preset';
   var DEFAULT_THEME = 'dark';
   var DEFAULT_PRESET = 'signal';
@@ -61,12 +64,30 @@
     return el.getAttribute('data-theme') || DEFAULT_THEME;
   }
 
-  function setTheme(next) {
-    if (next !== 'dark' && next !== 'light') return;
+  /** A preset's natural mode, declared in CSS as --dss-prefers.
+      Paper wants light, a console wants dark, Frutiger Aero wants a sunlit
+      day. Read from the cascade so presets stay pure CSS. */
+  function prefers(id) {
+    var probe = el.getAttribute('data-dss-preset');
+    if (id === DEFAULT_PRESET) el.removeAttribute('data-dss-preset');
+    else el.setAttribute('data-dss-preset', id);
+    var want = getComputedStyle(el).getPropertyValue('--dss-prefers').trim();
+    if (probe === null) el.removeAttribute('data-dss-preset');
+    else el.setAttribute('data-dss-preset', probe);
+    return want === 'light' || want === 'dark' ? want : DEFAULT_THEME;
+  }
+
+  function applyTheme(next) {
     el.setAttribute('data-theme', next);
     write(THEME_KEY, next);
     paint();
     emit('dss:themechange', { theme: next });
+  }
+
+  function setTheme(next) {
+    if (next !== 'dark' && next !== 'light') return;
+    write(THEME_CHOSEN_KEY, '1');      // an explicit choice, remembered
+    applyTheme(next);
   }
 
   function toggleTheme() { setTheme(theme() === 'dark' ? 'light' : 'dark'); }
@@ -88,6 +109,11 @@
     if (next === DEFAULT_PRESET) el.removeAttribute('data-dss-preset');
     else el.setAttribute('data-dss-preset', next);
     write(PRESET_KEY, next);
+    // Follow the new preset home, unless the visitor has stated a preference.
+    if (!read(THEME_CHOSEN_KEY)) {
+      var want = prefers(next);
+      if (want !== theme()) { el.setAttribute('data-theme', want); write(THEME_KEY, want); }
+    }
     paint();
     emit('dss:presetchange', { preset: next });
   }
@@ -141,12 +167,17 @@
   /* ── Boot ────────────────────────────────────────────────── */
 
   function init() {
-    var savedTheme = read(THEME_KEY);
-    if (savedTheme === 'dark' || savedTheme === 'light') el.setAttribute('data-theme', savedTheme);
-
     var savedPreset = read(PRESET_KEY);
     if (savedPreset && isPreset(savedPreset) && savedPreset !== DEFAULT_PRESET) {
       el.setAttribute('data-dss-preset', savedPreset);
+    }
+
+    var savedTheme = read(THEME_KEY);
+    var chosen = read(THEME_CHOSEN_KEY);
+    if (chosen && (savedTheme === 'dark' || savedTheme === 'light')) {
+      el.setAttribute('data-theme', savedTheme);          // the visitor decided
+    } else if (!el.hasAttribute('data-theme')) {
+      el.setAttribute('data-theme', prefers(preset()));   // the preset decides
     }
 
     paint();
@@ -173,9 +204,17 @@
   }
 
   root.DSS = {
-    version: '8.1.0',
+    version: '8.2.0',
     presets: PRESETS.slice(),
     theme: theme, setTheme: setTheme, toggleTheme: toggleTheme,
-    preset: preset, setPreset: setPreset, cyclePreset: cyclePreset
+    preset: preset, setPreset: setPreset, cyclePreset: cyclePreset,
+    /** A preset's natural light/dark polarity. */
+    prefers: prefers,
+    /** Forget the visitor's explicit theme choice, so presets open in their
+        own mode again. */
+    clearThemeChoice: function () {
+      try { localStorage.removeItem(THEME_CHOSEN_KEY); } catch (e) {}
+      applyTheme(prefers(preset()));
+    }
   };
 })(window);

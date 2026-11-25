@@ -207,6 +207,57 @@ pub fn fs_read(path: String) -> Result<FileContent, String> {
     })
 }
 
+/// Largest file the viewer will load. Previews are read whole into the webview.
+const MAX_VIEWABLE_BYTES: u64 = 128 * 1024 * 1024;
+
+/// Raw bytes for the viewer (images, PDFs). Sent as a binary IPC response, not
+/// JSON, so a multi-megabyte file is not inflated into a number array.
+#[tauri::command]
+pub fn fs_read_bytes(path: String) -> Result<tauri::ipc::Response, String> {
+    let target = resolve(&path)?;
+    let meta = std::fs::metadata(&target).map_err(|e| format!("{}: {e}", display_path(&target)))?;
+
+    if meta.is_dir() {
+        return Err(format!("is a directory: {}", display_path(&target)));
+    }
+    if meta.len() > MAX_VIEWABLE_BYTES {
+        return Err(format!(
+            "file is {:.1} MB, larger than the {} MB preview limit — open it with the system app instead",
+            meta.len() as f64 / 1_048_576.0,
+            MAX_VIEWABLE_BYTES / 1_048_576
+        ));
+    }
+
+    let bytes = std::fs::read(&target).map_err(|e| format!("{}: {e}", display_path(&target)))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[derive(Serialize)]
+pub struct FileStamp {
+    pub size: u64,
+    /// Milliseconds since the epoch. Millisecond resolution because a tool
+    /// that rewrites a file twice in one second must still register twice.
+    pub modified_ms: u64,
+}
+
+/// Cheap change fingerprint for a file. The viewer and the editor poll this to
+/// notice on-disk changes; it reads metadata only, never the content.
+#[tauri::command]
+pub fn fs_stat(path: String) -> Result<FileStamp, String> {
+    let target = resolve(&path)?;
+    let meta = std::fs::metadata(&target).map_err(|e| format!("{}: {e}", display_path(&target)))?;
+    let modified_ms = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    Ok(FileStamp {
+        size: meta.len(),
+        modified_ms,
+    })
+}
+
 #[tauri::command]
 pub fn fs_write(path: String, content: String) -> Result<(), String> {
     let target = resolve(&path)?;

@@ -79,6 +79,8 @@ export interface OpenTarget {
   newFrame?: boolean;
   /** Direction for `newFrame`; defaults to the setting. */
   direction?: SplitDirection;
+  /** Which tool shows the file. Defaults to the editor. */
+  tool?: "editor" | "viewer";
   /** The frame the request came from, used when nothing else applies. */
   sourceFrameId?: string;
 }

@@ -4,6 +4,7 @@ import { LayoutManager } from "./components/LayoutManager";
 import { FileExplorerPane } from "./components/FileExplorerPane";
 import { CodeEditorPane } from "./components/CodeEditorPane";
 import { SettingsPane } from "./components/SettingsPane";
+import { ViewerPane } from "./components/ViewerPane";
 import { TerminalPane } from "./components/TerminalPane";
 import { ControlBridge } from "./components/ControlBridge";
 import { Welcome } from "./components/Welcome";
@@ -25,6 +26,13 @@ function WorkspaceShell() {
       icon: "FileCode",
       description: "Read and edit files",
       component: CodeEditorPane,
+    });
+    registerTool({
+      type: "viewer",
+      name: "Viewer",
+      icon: "Eye",
+      description: "Rendered preview of PDFs, images, Markdown and more; follows the file on disk",
+      component: ViewerPane,
     });
     registerTool({
       type: "terminal",
