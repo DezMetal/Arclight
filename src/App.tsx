@@ -4,6 +4,7 @@ import { LayoutManager } from "./components/LayoutManager";
 import { FileExplorerPane } from "./components/FileExplorerPane";
 import { CodeEditorPane } from "./components/CodeEditorPane";
 import { SettingsPane } from "./components/SettingsPane";
+import { SearchPane } from "./components/SearchPane";
 import { ViewerPane } from "./components/ViewerPane";
 import { TerminalPane } from "./components/TerminalPane";
 import { ControlBridge } from "./components/ControlBridge";
@@ -40,6 +41,13 @@ function WorkspaceShell() {
       icon: "Terminal",
       description: "A real shell on this machine",
       component: TerminalPane,
+    });
+    registerTool({
+      type: "search",
+      name: "Search",
+      icon: "Search",
+      description: "Find text in a folder with dSearch",
+      component: SearchPane,
     });
     registerTool({
       type: "settings",

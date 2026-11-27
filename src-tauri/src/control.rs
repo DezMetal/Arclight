@@ -221,8 +221,8 @@ async fn health(State(ctx): State<ServerContext>) -> impl IntoResponse {
 /// stays the long form, for people.
 const AGENT_GUIDE: &str = r#"# Arclight Control API -- agent guide
 
-The window is a tree of FRAMES. Each frame shows one TOOL: `editor`,
-`terminal`, `file-explorer` or `settings`. Every frame has a stable id
+The window is a tree of FRAMES. Each frame shows one TOOL: `editor`, `viewer`,
+`terminal`, `file-explorer`, `search` or `settings`. Every frame has a stable id
 (`frame_editor`), and that id is what you address. `GET /v1/frames` lists them
 and says which one is focused.
 
@@ -244,6 +244,24 @@ discoverable without these docs.
 - editor: `setContent` `insert` `replace` `find` `save` `open` `reload`
 - terminal: `command` `input` `key` `clear` `restart`
 - file-explorer: `navigate` `up` `home` `refresh` `filter` `select` `open` `create`
+  `openSearch` `closeSearch` `search` `searchCancel` `searchClear`
+- search (its own frame; same three search actions): `search` `searchCancel` `searchClear`
+- viewer: `open` `reload` (read-only)
+
+## Search (dSearch)
+
+The explorer has dSearch built in, and the `search` tool is the same panel in
+its own frame. `POST .../content` `{"action":"search","payload":{"query":"TODO",
+"file":"*.py"}}` fills the visible form, runs it in the explorer's folder
+(or `payload.dir`) and waits up to ~8s. Payload keys: `query` `symbol`
+(`def:name*`) `file` `dir` `regex` `caseSensitive` `wholeWord` `invert`
+`hidden` `filesOnly` `recursive` `skipBuild` `context` `maxMatches` `maxSize`
+`exclude` `excludeDir` `timeoutSecs` `limit`. If the reply says `running: true`,
+read the frame (`GET .../content?limit=500`) until `search.busy` is false; a
+search can be stopped with `searchCancel`. Hits are relative to `search.dir`.
+`stopped` says why a search ended early (`cap`, `timeout`, `cancelled`); the
+hits found so far are always kept. Results stay on the frame when it shows
+another tool, so read them back whenever the frame shows the explorer or search.
 
 A terminal `command` returns as soon as the line is typed; the shell runs it
 asynchronously. Read the frame back to find out what happened rather than

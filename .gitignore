@@ -24,3 +24,6 @@ Thumbs.db
 # Local tool state
 __pycache__/
 *.pyc
+
+# A literal %USERPROFILE% folder written by an unexpanded path (build cache); never source. See the card.
+/%USERPROFILE%/

@@ -100,7 +100,8 @@ vertically without limit.
 
 | Tool | What it does |
 | --- | --- |
-| **Explorer** | Browse the real filesystem — drives, breadcrumbs, filter, create, rename, delete, cut/copy/paste, reveal in Windows Explorer |
+| **Explorer** | Browse the real filesystem — drives, breadcrumbs, filter, create, rename, delete, cut/copy/paste, reveal in Windows Explorer, and dSearch content search built in (magnifier in the toolbar: regex, whole word, invert, symbols, context, file/folder filters, time limit, Stop). Results stay when you open a file |
+| **Search** | The same dSearch panel as its own frame |
 | **Editor** | CodeMirror 6 — syntax highlighting for ~100 languages, multi-cursor, folding, search, autosave |
 | **Terminal** | A real shell, via ConPTY |
 | **Settings** | Theme, font size, tab size, autosave, layout |
@@ -323,7 +324,8 @@ curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8787/v1/frames/frame_ed
 | --- | --- |
 | **Terminal** | `content`: the rendered screen. `?scrollback=true` for the whole buffer, `?lines=N` for the last N. Plus `cursor`, `cols`, `rows`, `cwd`, `shell`, `alive`, `selection`. |
 | **Editor** | `content`: the live buffer. Plus `filePath`, `dirty`, `lineCount`, `selection` with offsets and text. |
-| **Explorer** | `data`: array of `{ name, path, type, size, modified, readonly, symlink }`. `?all=true` ignores the filter and hidden-file setting. Plus `path`, `parent`, `selected`. |
+| **Explorer** | `data`: array of `{ name, path, type, size, modified, readonly, symlink }`. `?all=true` ignores the filter and hidden-file setting. Plus `path`, `parent`, `selected`, `searchOpen`, `searchForm` and `search` (the dSearch hits; `?limit=N`). |
+| **Search** | `form` and `search`: `busy`, `dir`, `count`, `matches`, `files`, `warnings`, `truncated`, `stopped`, `elapsedMs`. |
 
 **Writing** — `POST /v1/frames/{id}/content` with `{ action, payload }`
 
@@ -331,7 +333,8 @@ curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8787/v1/frames/frame_ed
 | --- | --- |
 | **Terminal** | `input` `{data}` raw bytes · `command` `{command}` a line plus Enter · `key` `{key}` named control points (`enter`, `tab`, `up`, `ctrl-c`, `ctrl-d`, …) · `clear` · `restart` |
 | **Editor** | `setContent` `{content}` · `insert` `{text, at?}` · `replace` `{find, replace, all?}` · `find` `{query}` returning match offsets and lines · `save` · `open` `{path}` · `reload` |
-| **Explorer** | `navigate` `{path}` · `up` · `home` · `refresh` · `filter` `{query}` · `select` `{path}` · `open` `{path, frameId?, newFrame?}` · `create` `{kind, name}` |
+| **Explorer** | `navigate` `{path}` · `up` · `home` · `refresh` · `filter` `{query}` · `select` `{path}` · `open` `{path, frameId?, newFrame?}` · `create` `{kind, name}` · `openSearch` · `closeSearch` · `search` `{query, symbol?, dir?, file?, regex?, caseSensitive?, wholeWord?, invert?, hidden?, filesOnly?, recursive?, skipBuild?, context?, maxMatches?, maxSize?, exclude?, excludeDir?, timeoutSecs?}` · `searchCancel` · `searchClear` |
+| **Search** | `search` · `searchCancel` · `searchClear` (same payload as the explorer's) |
 
 An unknown action returns the list of valid ones, so a caller can discover the
 surface without the docs:

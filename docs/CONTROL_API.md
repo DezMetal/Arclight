@@ -57,7 +57,7 @@ curl -s -H "Authorization: Bearer $TOKEN" $ARC/v1/state
 ## The model in one paragraph
 
 The window is a tree of **frames**. Each frame shows one **tool** — explorer,
-editor, viewer, terminal or settings — and keeps a separate context per tool, so a
+editor, viewer, terminal, search or settings — and keeps a separate context per tool, so a
 frame remembers the directory its explorer was showing even while it displays
 a terminal. Every frame has a stable **id**, shown in its header. That id is
 what you address.
@@ -168,6 +168,16 @@ curl -s -H "Authorization: Bearer $TOKEN" $ARC/v1/frames/frame_explorer/content
 
 `?all=true` ignores the active filter and the hidden-files setting.
 
+The same read also carries the frame's dSearch state: `searchOpen` (is the
+search panel showing), `searchForm` (the form as the user sees it) and
+`search` (see [Search](#search-dsearch)). `?limit=N` sets how many hits come
+back (default 200, at most 5000).
+
+### Search frame
+
+A frame with tool `search` is the same dSearch panel as the explorer's, on its
+own. Reading it returns `{ tool: "search", content, form, search }`.
+
 ---
 
 ## Writing to frame contents
@@ -270,6 +280,53 @@ kinds, `content`. The viewer never writes.
 | `select` | `{ "path": "..." }` |
 | `open` | `{ "path": "...", "frameId": "...", "newFrame": true }` |
 | `create` | `{ "kind": "file", "name": "notes.md" }` |
+| `openSearch` / `closeSearch` | — shows or hides the search panel |
+| `search` / `searchCancel` / `searchClear` | see [Search](#search-dsearch) |
+
+### Search (dSearch)
+
+The explorer has the lab's dSearch built in: a magnifier in its toolbar swaps
+the file list for the search panel, searching the explorer's folder by default.
+A frame with tool `search` shows the same panel on its own, and takes the same
+three actions. The form, the hits and any search still running belong to the
+**frame**, not the panel, so they are still there after the frame opens a file,
+switches tool and back, or is rebuilt.
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "{\"action\":\"search\",\"payload\":{\"query\":\"TODO\",\"file\":\"*.py\"}}" $ARC/v1/frames/frame_explorer/content
+```
+
+`search` fills the visible form from the payload, runs it, and waits up to about
+8 seconds (the API answers every call within 10). The reply is
+`{ "ok": true, "running": false, "busy": false, "dir": "...", "query": "TODO",
+"count": 12, "truncated": false, "stopped": null, "elapsedMs": 640, "warnings":
+[], "matches": [...], "files": [...] }`. If `running` is `true` the search is
+still going: read the frame until `search.busy` is `false`, or send
+`searchCancel`. Hits keep their order; `file` is relative to `dir`.
+
+| Payload key | Meaning |
+| --- | --- |
+| `query` | Text (or a regular expression with `regex`) |
+| `symbol` | `TYPE[:NAME]`, e.g. `def:register_*`; finds whole definitions, overrides `query` |
+| `dir` | Folder to search; default is the explorer's folder |
+| `file` | File wildcard, e.g. `*.py` |
+| `regex` `caseSensitive` `wholeWord` `invert` | Match options |
+| `filesOnly` | List only files that contain a match |
+| `recursive` | Search subfolders (default `true`) |
+| `hidden` | Include hidden files and folders |
+| `skipBuild` | Skip `node_modules`, `target`, `dist`, `build`, `venv`, `__pycache__` (default `true`) |
+| `context` | Lines shown around each hit |
+| `maxMatches` | Stop after N hits in one file |
+| `maxSize` | Skip files larger than this, e.g. `2M` |
+| `exclude` / `excludeDir` | File wildcards / folder names to skip (array or comma-separated) |
+| `timeoutSecs` | Stop after N seconds (default 60 from the panel; `0` = no limit) |
+| `limit` | Hits returned in this reply (default 200, max 5000) |
+
+`stopped` says why a search ended early: `cap` (5000 lines reached),
+`timeout`, or `cancelled`. Nothing is dropped: the hits found so far are
+returned and `truncated`/`stopped` say so. Searches skip hidden and excluded
+folders without entering them, which is what keeps a search of a large project
+fast.
 
 ---
 

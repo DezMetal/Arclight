@@ -29,6 +29,15 @@ import { useWorkspace } from "../context/WorkspaceContext";
 import type { ToolProps } from "../types";
 import { fs, paths, errorText, type DriveInfo, type FileEntry } from "../lib/api";
 import { registerFrameHandler } from "../lib/frameBus";
+import {
+  SEARCH_ACTIONS,
+  searchRead,
+  searchWrite,
+  useSearchSession,
+  withDefaults,
+  type SearchOpts,
+} from "../lib/dsearchStore";
+import { DSearchPanel } from "./DSearchPanel";
 
 interface MenuState {
   x: number;
@@ -77,6 +86,20 @@ export const FileExplorerPane: React.FC<ToolProps> = ({ frameId, context, setCon
 
   const pathRef = useRef(path);
   pathRef.current = path;
+
+  // dSearch, integrated. The form is remembered in this frame's context; the
+  // hits live in dsearchStore under the frame id, so they survive this pane
+  // unmounting (opening a file into this frame, a layout change).
+  const searchOpen = !!context.searchOpen;
+  const searchOpts: SearchOpts = withDefaults(context.dsearch);
+  const searchOptsRef = useRef(searchOpts);
+  searchOptsRef.current = searchOpts;
+  const searchSession = useSearchSession(frameId);
+  const setSearchOpts = useCallback(
+    (patch: Partial<SearchOpts>) =>
+      setContext({ dsearch: { ...searchOptsRef.current, ...patch } }),
+    [setContext],
+  );
 
   /** Frames a file can be sent to. This one is excluded - an explorer
    *  cannot usefully display a file, and "Open" already covers in-place. */
@@ -239,9 +262,6 @@ export const FileExplorerPane: React.FC<ToolProps> = ({ frameId, context, setCon
     try {
       if (clipboard.cut) {
         await fs.rename(clipboard.entry.path, target);
-      } else if (clipboard.entry.isDirectory) {
-        setError("copying folders is not supported yet — use the terminal");
-        return;
       } else {
         await fs.copy(clipboard.entry.path, target);
       }
@@ -284,6 +304,10 @@ export const FileExplorerPane: React.FC<ToolProps> = ({ frameId, context, setCon
           data: shape(all ? entries : visible),
           count: (all ? entries : visible).length,
           error,
+          // dSearch: the form and the hits, so an agent sees what the user sees.
+          searchOpen,
+          searchForm: searchOptsRef.current,
+          search: searchRead(frameId, options),
         };
       },
 
@@ -338,7 +362,22 @@ export const FileExplorerPane: React.FC<ToolProps> = ({ frameId, context, setCon
             return { ok: true, path: created };
           }
 
-          default:
+          case "openSearch":
+            setContext({ searchOpen: true });
+            return { ok: true };
+
+          case "closeSearch":
+            setContext({ searchOpen: false });
+            return { ok: true };
+
+          default: {
+            // search / searchCancel / searchClear: the same code the panel runs.
+            const out = await searchWrite(frameId, action, payload, {
+              fallbackDir: pathRef.current,
+              getOpts: () => searchOptsRef.current,
+              setOpts: (o) => setContext({ searchOpen: true, dsearch: o }),
+            });
+            if (out !== undefined) return out;
             return {
               error: `unknown explorer action '${action}'`,
               available: [
@@ -350,12 +389,30 @@ export const FileExplorerPane: React.FC<ToolProps> = ({ frameId, context, setCon
                 "select",
                 "open",
                 "create",
+                "openSearch",
+                "closeSearch",
+                ...SEARCH_ACTIONS,
               ],
             };
+          }
         }
       },
     });
-  }, [frameId, path, parent, entries, visible, filter, selected, error, load, openEntry]);
+  }, [
+    frameId,
+    path,
+    parent,
+    entries,
+    visible,
+    filter,
+    selected,
+    error,
+    searchOpen,
+    searchSession,
+    load,
+    openEntry,
+    setContext,
+  ]);
 
   const breadcrumbs = useMemo(() => {
     if (!path) return [];
@@ -400,6 +457,14 @@ export const FileExplorerPane: React.FC<ToolProps> = ({ frameId, context, setCon
 
         <div className="flex-1" />
 
+        <button
+          className="dss-icon-button"
+          title={searchOpen ? "Back to the file list" : "Search file contents (dSearch)"}
+          style={searchOpen || searchSession.busy ? { color: "var(--dss-accent)" } : undefined}
+          onClick={() => setContext({ searchOpen: !searchOpen })}
+        >
+          <Search size={12} className={searchSession.busy ? "dss-pulse" : undefined} />
+        </button>
         <button className="dss-icon-button" title="New file" onClick={() => createEntry("file")}>
           <FilePlus size={12} />
         </button>
@@ -504,8 +569,25 @@ export const FileExplorerPane: React.FC<ToolProps> = ({ frameId, context, setCon
         </div>
       )}
 
+      {/* dSearch replaces the listing while open; the address bar above stays,
+          and its folder is the default place to search. */}
+      {searchOpen && (
+        <div className="flex-1 min-h-0">
+          <DSearchPanel
+            frameId={frameId}
+            fallbackDir={path}
+            opts={searchOpts}
+            setOpts={setSearchOpts}
+            onOpen={(p, newFrame) => openFile(p, { newFrame, sourceFrameId: frameId })}
+          />
+        </div>
+      )}
+
       {/* Listing */}
-      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+      <div
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden"
+        style={searchOpen ? { display: "none" } : undefined}
+      >
         {visible.map((entry) => {
           const isSelected = selected === entry.path;
           return (
@@ -674,6 +756,17 @@ export const FileExplorerPane: React.FC<ToolProps> = ({ frameId, context, setCon
               run: () =>
                 workspace.emitEvent("change-terminal-cwd", {
                   path: menu.entry.isDirectory ? menu.entry.path : paths.dirname(menu.entry.path),
+                }),
+            },
+            {
+              label: menu.entry.isDirectory ? "Search in this folder" : "Search in this folder (dSearch)",
+              run: () =>
+                setContext({
+                  searchOpen: true,
+                  dsearch: {
+                    ...searchOptsRef.current,
+                    dir: menu.entry.isDirectory ? menu.entry.path : paths.dirname(menu.entry.path),
+                  },
                 }),
             },
             { label: "Copy", run: () => setClipboard({ entry: menu.entry, cut: false }) },

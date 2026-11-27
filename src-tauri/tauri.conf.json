@@ -45,6 +45,9 @@
     "shortDescription": "Explorer, editor and terminal in one window",
     "longDescription": "Arclight is a tiled workspace that replaces your file explorer, editor and terminal with a single lightweight program. Real ConPTY terminals, a CodeMirror editor, and an optional local control API for driving the workspace programmatically. From D-Net Lab.",
     "category": "DeveloperTool",
+    "resources": {
+      "../tools/dSearch.py": "tools/dSearch.py"
+    },
     "homepage": "https://github.com/DezMetal/Arclight",
     "licenseFile": "../LICENSE",
     "windows": {

@@ -136,12 +136,70 @@ export const fs = {
     return invoke<void>("reveal_in_explorer", { path });
   },
 
-  /** Copy via read+write. Adequate for text; binaries need a Rust-side copy. */
-  async copy(from: string, to: string): Promise<void> {
-    const file = await fs.read(from);
-    await fs.write(to, file.content);
+  /** Byte-for-byte copy of a file or folder. Refuses to overwrite. */
+  copy(from: string, to: string): Promise<string> {
+    return invoke<string>("fs_copy", { from, to });
   },
 };
+
+// --- Search (dSearch) --------------------------------------------------------
+
+export interface DSearchRequest {
+  /** Absolute directory to search. */
+  dir: string;
+  query?: string;
+  /** `TYPE[:NAME]`, e.g. `def:register_*`. Overrides `query`. */
+  symbol?: string;
+  /** File wildcard, default `*.*`. */
+  file?: string;
+  recursive?: boolean;
+  regex?: boolean;
+  caseSensitive?: boolean;
+  wholeWord?: boolean;
+  invert?: boolean;
+  hidden?: boolean;
+  filesOnly?: boolean;
+  context?: number;
+  maxMatches?: number;
+  maxSize?: string;
+  exclude?: string[];
+  excludeDir?: string[];
+  /** Id for this search so it can be cancelled. The UI uses the frame id. */
+  runId?: string;
+  /** Stop after this many seconds (backend default 120; 0 = no limit). */
+  timeoutSecs?: number;
+}
+
+export interface DSearchMatch {
+  /** Path relative to the searched directory. */
+  file: string;
+  line?: number;
+  end_line?: number;
+  start_line?: number;
+  is_match?: boolean;
+  content?: string;
+}
+
+export interface DSearchResult {
+  matches: DSearchMatch[];
+  files: string[];
+  warnings: string[];
+  /** True when output was cut at the backend cap. */
+  truncated: boolean;
+  /** Why it ended early: `cancelled`, `timeout` or `cap`. Null = ran to the end. */
+  stopped: "cancelled" | "timeout" | "cap" | null;
+  elapsedMs: number;
+}
+
+/** Run the lab's dSearch tool in `request.dir` and get structured hits back. */
+export function dsearch(request: DSearchRequest): Promise<DSearchResult> {
+  return invoke<DSearchResult>("dsearch", { request });
+}
+
+/** Stop the search started with this `runId`. Hits found so far still come back. */
+export function dsearchCancel(runId: string): Promise<boolean> {
+  return invoke<boolean>("dsearch_cancel", { runId });
+}
 
 // --- Paths -----------------------------------------------------------------
 

@@ -178,11 +178,12 @@ function dirOf(filePath: string): string {
  */
 export function frameLocation(frame: FrameLeaf): string | undefined {
   const contexts = frame.contexts || {};
-  const order = [frame.tool, "file-explorer", "terminal", "editor", "viewer"];
+  const order = [frame.tool, "file-explorer", "terminal", "editor", "viewer", "search"];
   for (const tool of order) {
     const ctx = contexts[tool];
     if (!ctx) continue;
     if (ctx.currentPath) return ctx.currentPath;
+    if (ctx.searchDir) return ctx.searchDir;
     if (ctx.terminalCwd) return ctx.terminalCwd;
     if (ctx.filePath) return dirOf(ctx.filePath);
   }
@@ -207,6 +208,8 @@ export function deriveContext(frame: FrameLeaf, tool: string): any {
       return { currentPath: location };
     case "terminal":
       return { terminalCwd: location };
+    case "search":
+      return { searchDir: location };
     // The editor and the viewer show the same kind of thing, so switching a
     // frame between them keeps the file instead of dropping to "no file open".
     case "editor":
