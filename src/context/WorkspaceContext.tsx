@@ -528,11 +528,15 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             // returns the explorer to the directory it was showing. A tool
             // being opened here for the first time inherits the frame's
             // current location rather than starting at the home directory.
+            const currentContext = frame.contexts?.[frame.tool] || {};
             const seeded = deriveContext(frame, tool);
             return {
               ...frame,
               tool,
-              contexts: { ...(frame.contexts || {}), [tool]: seeded },
+              contexts: { 
+                ...(frame.contexts || {}), 
+                [tool]: { ...seeded, path: currentContext.path || seeded.path } 
+              },
             };
           })
         : prev,

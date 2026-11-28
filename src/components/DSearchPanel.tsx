@@ -100,8 +100,8 @@ export const DSearchPanel: React.FC<Props> = ({ frameId, fallbackDir, opts, setO
   );
 
   const base = request?.dir ?? "";
-  const open = (rel: string, e: React.MouseEvent) =>
-    onOpen(paths.join(base, rel), e.shiftKey);
+  const open = (rel: string, line: number | undefined, e?: React.MouseEvent) =>
+    onOpen(paths.join(base, rel), !!e?.shiftKey, line);
 
   let budget = shown;
   const err = error ?? localError;
@@ -222,6 +222,7 @@ export const DSearchPanel: React.FC<Props> = ({ frameId, fallbackDir, opts, setO
               {rows.map((m, i) => (
                 <button
                   key={i}
+                  id={`dsearch-line-${m.line ?? m.start_line}`}
                   className="w-full text-left pl-4 pr-2 py-px flex gap-2"
                   style={{
                     background: "none",
@@ -231,7 +232,7 @@ export const DSearchPanel: React.FC<Props> = ({ frameId, fallbackDir, opts, setO
                   }}
                   onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--dss-bg-input)")}
                   onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-                  onClick={(e) => open(g.file, e)}
+                  onClick={(e) => open(g.file, m.line ?? m.start_line, e)}
                   title={m.content}
                 >
                   <span style={{ color: "var(--dss-text-faint)", flexShrink: 0, minWidth: 30 }}>
@@ -257,7 +258,7 @@ export const DSearchPanel: React.FC<Props> = ({ frameId, fallbackDir, opts, setO
             key={`f${i}`}
             className="w-full text-left px-2 py-0.5"
             style={{ background: "none", border: "none", cursor: "pointer", color: "var(--dss-accent)" }}
-            onClick={(e) => open(f, e)}
+            onClick={(e) => open(f, undefined, e)}
           >
             {f}
           </button>

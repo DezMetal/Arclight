@@ -27,3 +27,6 @@ __pycache__/
 
 # A literal %USERPROFILE% folder written by an unexpanded path (build cache); never source. See the card.
 /%USERPROFILE%/
+
+# Lab cards hold human notes; this repository is public
+.dnetlab/
